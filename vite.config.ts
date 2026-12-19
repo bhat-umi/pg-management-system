@@ -5,6 +5,7 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
   plugins: [react()],
+  base: '/pg-management-system/',
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
