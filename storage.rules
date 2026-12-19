@@ -1,0 +1,135 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function userDocPath() {
+      return /databases/(default)/documents/users/$(request.auth.uid);
+    }
+
+    function hasProfile() {
+      return signedIn() && firestore.exists(userDocPath());
+    }
+
+    function profile() {
+      return firestore.get(userDocPath()).data;
+    }
+
+    function isActiveOwner() {
+      return hasProfile()
+        && request.auth.token.role == 'pg_owner'
+        && profile().role == 'pg_owner'
+        && profile().status == 'active'
+        && profile().mustChangePassword == false;
+    }
+
+    function ownsPg(pgId) {
+      return isActiveOwner() && pgId in profile().pgIds;
+    }
+
+    function tenantExists(pgId, tenantId) {
+      return firestore.exists(
+        /databases/(default)/documents/pgs/$(pgId)/tenants/$(tenantId)
+      );
+    }
+
+    function complaintExists(pgId, complaintId) {
+      return firestore.exists(
+        /databases/(default)/documents/pgs/$(pgId)/complaints/$(complaintId)
+      );
+    }
+
+    function validDocument() {
+      return request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType in [
+          'application/pdf',
+          'image/jpeg',
+          'image/png'
+        ];
+    }
+
+    function validTenantPhoto() {
+      return request.resource.size <= 2 * 1024 * 1024
+        && request.resource.contentType in [
+          'image/jpeg',
+          'image/png',
+          'image/webp'
+        ];
+    }
+
+    function validComplaintPhoto() {
+      return request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType in [
+          'image/jpeg',
+          'image/png',
+          'image/webp'
+        ];
+    }
+
+    function validExpenseReceipt() {
+      return request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType in [
+          'application/pdf',
+          'image/jpeg',
+          'image/png',
+          'image/webp'
+        ];
+    }
+
+    function expenseExists(pgId, expenseId) {
+      return firestore.exists(
+        /databases/(default)/documents/pgs/$(pgId)/expenses/$(expenseId)
+      );
+    }
+
+    // Tenant documents are immutable after upload. A new version uses a new
+    // document ID. Finalize and delete run through callables.
+    match /pgs/{pgId}/tenants/{tenantId}/documents/{documentId}/{fileName} {
+      allow create: if ownsPg(pgId)
+        && tenantExists(pgId, tenantId)
+        && validDocument();
+      allow read, update, delete: if false;
+    }
+
+    // A tenant photo can be replaced while the tenant document exists.
+    match /pgs/{pgId}/tenants/{tenantId}/photo/{fileName} {
+      allow create, update: if ownsPg(pgId)
+        && tenantExists(pgId, tenantId)
+        && validTenantPhoto();
+      allow read, delete: if false;
+    }
+
+    match /pgs/{pgId}/complaints/{complaintId}/photos/{photoId} {
+      allow create: if ownsPg(pgId)
+        && complaintExists(pgId, complaintId)
+        && validComplaintPhoto();
+      allow read, update, delete: if false;
+    }
+
+    // Expense receipts are uploaded by the owner, then finalized by a callable.
+    // Each upload uses a new random path, so create-only is enough.
+    match /pgs/{pgId}/expenses/{expenseId}/{fileName} {
+      allow create: if ownsPg(pgId)
+        && expenseExists(pgId, expenseId)
+        && validExpenseReceipt();
+      allow read, update, delete: if false;
+    }
+
+    // Receipts, credit notes, and exports are written only by Cloud Functions.
+    match /pgs/{pgId}/receipts/{fileName} {
+      allow read, write: if false;
+    }
+
+    match /pgs/{pgId}/exports/{fileName} {
+      allow read, write: if false;
+    }
+
+    // Default deny for every other path.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
