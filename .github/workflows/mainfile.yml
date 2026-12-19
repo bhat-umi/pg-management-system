@@ -29,14 +29,17 @@ jobs:
           node-version: latest
           cache: npm
 
-      - name: Install dependencies
+      - name: Install React dependencies
         run: npm install
 
-      - name: Install Functions dependencies
+      - name: Install Firebase Functions dependencies
         run: npm --prefix functions install
 
       - name: Build React project
         run: npm run build
+
+      - name: Configure SPA routing
+        run: cp dist/index.html dist/404.html
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
